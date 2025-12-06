@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TRIGARD - Smart Mobility Monitor</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'primary-blue': '#1C64F2', // Warna biru yang kuat
+                        'light-blue': '#F3F4F6', // Abu-abu muda untuk latar belakang kartu
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+    
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getAuth, signInWithCustomToken, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, query, where, orderBy, getDocs, serverTimestamp, setLogLevel } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+        
+        // Define global variables for the main script
+        window.firebase_app = { initializeApp, getAuth, signInWithCustomToken, signInAnonymously, getFirestore, doc, getDoc, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, query, where, orderBy, getDocs, serverTimestamp, setLogLevel };
+    </script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        
+        /* Warna status untuk konsistensi */
+        .status-online { background: #10b981; } /* Hijau */
+        .status-warning { background: #f59e0b; } /* Kuning */
+        .status-danger { background: #ef4444; } /* Merah */
+        
+        #map, #historyMap { 
+            height: 400px; 
+            border-radius: 8px; 
+            min-height: 250px;
+        }
+        .zmp-canvas { 
+            border: 2px solid #e5e7eb; 
+            border-radius: 8px; 
+            width: 100%; 
+        }
+    </style>
+</head>
+<body class="bg-light-blue">
+    <nav class="bg-primary-blue shadow-2xl sticky top-0 z-10">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
+            <div class="flex items-center justify-between text-white">
+                <div class="flex items-center space-x-3">
+                    <img src="logo.png" alt="Logo TRIGARD" class="h-10 w-auto rounded-md shadow-lg"> 
+                    <div>
+                        <h1 class="text-2xl font-bold">TRIGARD</h1>
+                        <p class="text-sm text-white/80">Smart Mobility Assistant</p>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-3">
+                    <button onclick="switchView('live')" id="btnLive" class="px-4 py-2 bg-white text-primary-blue rounded-xl font-medium shadow-lg hover:bg-gray-100 transition duration-150 transform hover:scale-105">
+                        Live Monitor
+                    </button>
+                    <button onclick="switchView('history')" id="btnHistory" class="px-4 py-2 bg-white/30 text-white rounded-xl font-medium hover:bg-white/50 transition duration-150 transform hover:scale-105">
+                        Riwayat
+                    </button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        
+        <div id="liveView">
+            <h2 class="text-2xl font-extrabold text-gray-800 mb-6">Monitoring Real-time Perangkat</h2>
+            
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-6 mb-8">
+                <div class="bg-white rounded-xl shadow-xl p-5 border-l-4 border-primary-blue transition duration-300 hover:shadow-2xl">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <p class="text-xs uppercase tracking-wider text-gray-500 font-semibold">Status Koneksi</p>
+                            <p id="connectionStatus" class="text-xl font-extrabold text-gray-800 mt-1">Menghubungkan...</p>
+                        </div>
+                        <div id="statusIndicator" class="w-5 h-5 rounded-full bg-gray-400 ring-4 ring-gray-200"></div>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-xl p-5 border-l-4 border-green-500 transition duration-300 hover:shadow-2xl">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <p class="text-xs uppercase tracking-wider text-gray-500 font-semibold">Stabilitas Postur</p>
+                            <p id="stability" class="text-3xl font-extrabold text-green-600 mt-1">100%</p>
+                            <p id="stabilityLabel" class="text-sm font-medium text-green-600 mt-1">Stabil</p>
+                        </div>
+                        <svg class="w-10 h-10 text-green-500/80" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V9a2 2 0 012-2h2a2 2 0 012 2v10m0 0a2 2 0 002 2h1a2 2 0 002-2V5a2 2 0 00-2-2h-1a2 2 0 00-2 2v14zM9 19a2 2 0 01-2 2H6a2 2 0 01-2-2v-4a2 2 0 012-2h1a2 2 0 012 2v4z"/>
+                        </svg>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-xl p-5 border-l-4 border-red-500 transition duration-300 hover:shadow-2xl">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <p class="text-xs uppercase tracking-wider text-gray-500 font-semibold">Status Jatuh</p>
+                            <p id="fallStatus" class="text-xl font-extrabold text-green-600 mt-1">Aman</p>
+                        </div>
+                        <svg id="fallIcon" class="w-10 h-10 text-green-500/80" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5-2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                        </svg>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-xl p-5 border-l-4 border-purple-500 transition duration-300 hover:shadow-2xl">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <p class="text-xs uppercase tracking-wider text-gray-500 font-semibold">GPS Signal</p>
+                            <p id="gpsStatus" class="text-xl font-extrabold text-gray-800 mt-1">0 Satelit</p>
+                        </div>
+                        <svg class="w-10 h-10 text-purple-500/80" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
+                        </svg>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+                <div class="lg:col-span-2 bg-white rounded-xl shadow-xl p-6 border border-gray-100">
+                    <h2 class="text-xl font-bold text-gray-800 mb-4 flex items-center">
+                        <svg class="w-5 h-5 mr-2 text-primary-blue" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
+                        </svg>
+                        Lokasi Real-time & Rute
+                    </h2>
+                    <div id="map" class="shadow-inner border border-gray-200"></div>
+                    <div class="mt-3 text-sm text-gray-600 border-t pt-3 flex items-center justify-between flex-wrap gap-2">
+                        <div>
+                            <p id="coordinates" class="font-bold text-gray-800">Lat: 0.000000, Lng: 0.000000</p>
+                            <p id="lastUpdate" class="text-xs text-gray-500 mt-1">Last update: -</p>
+                        </div>
+                        <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-700 border border-blue-200">
+                            <span class="w-2 h-2 rounded-full bg-blue-600 mr-1.5"></span>
+                            Garis biru = rute yang dilalui
+                        </span>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-xl p-6 flex flex-col border border-gray-100">
+                    <h2 class="text-xl font-bold text-gray-800 mb-4 flex items-center">
+                        <svg class="w-5 h-5 mr-2 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 1.343-3 3m6 0a3 3 0 00-3-3m0 0V5m0 6v6m-7 4h14a2 2 0 002-2v-3a9 9 0 10-18 0v3a2 2 0 002 2z"/>
+                        </svg>
+                        Postur & Stabilitas
+                    </h2>
+                    <canvas id="zmpCanvas" class="zmp-canvas flex-grow" width="350" height="350"></canvas>
+                    <div class="mt-4 grid grid-cols-2 gap-4 text-sm border-t pt-3">
+                        <div>
+                            <p class="text-gray-500 font-semibold">Roll (Miring Samping):</p>
+                            <p id="zmpX" class="font-bold font-mono text-gray-800 text-lg">0.00°</p>
+                        </div>
+                        <div>
+                            <p class="text-gray-500 font-semibold">Pitch (Miring Depan/Belakang):</p>
+                            <p id="zmpY" class="font-bold font-mono text-gray-800 text-lg">0.00°</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div class="bg-white rounded-xl shadow-xl p-6 border border-gray-100">
+                    <h2 class="text-xl font-bold text-gray-800 mb-4 flex items-center">
+                        <svg class="w-5 h-5 mr-2 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                        </svg>
+                        Data Sensor IMU
+                    </h2>
+                    <div class="space-y-3">
+                        <div class="grid grid-cols-2 gap-x-6 gap-y-4 pt-2 text-sm">
+                            <div class="flex justify-between items-center p-2 rounded-lg bg-red-50 border border-red-200">
+                                <span class="text-gray-600 font-medium">Accel X (Gaya Samping):</span>
+                                <span id="accelX" class="font-mono font-extrabold text-red-700">0.00 m/s²</span>
+                            </div>
+                            <div class="flex justify-between items-center p-2 rounded-lg bg-green-50 border border-green-200">
+                                <span class="text-gray-600 font-medium">Roll (Derajat):</span>
+                                <span id="roll" class="font-mono font-extrabold text-green-700">0.00°</span>
+                            </div>
+                            <div class="flex justify-between items-center p-2 rounded-lg bg-yellow-50 border border-yellow-200">
+                                <span class="text-gray-600 font-medium">Accel Y (Gaya Depan/Belakang):</span>
+                                <span id="accelY" class="font-mono font-extrabold text-yellow-700">0.00 m/s²</span>
+                            </div>
+                            <div class="flex justify-between items-center p-2 rounded-lg bg-blue-50 border border-blue-200">
+                                <span class="text-gray-600 font-medium">Pitch (Derajat):</span>
+                                <span id="pitch" class="font-mono font-extrabold text-blue-700">0.00°</span>
+                            </div>
+                            <div class="flex justify-between items-center p-2 rounded-lg bg-indigo-50 border border-indigo-200">
+                                <span class="text-gray-600 font-medium">Accel Z (Gaya Atas/Bawah):</span>
+                                <span id="accelZ" class="font-mono font-extrabold text-indigo-700">0.00 m/s²</span>
+                            </div>
+                            <div></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-xl p-6 border border-gray-100">
+                    <h2 class="text-xl font-bold text-gray-800 mb-4 flex items-center">
+                        <svg class="w-5 h-5 mr-2 text-yellow-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l1.433-2.149a.5.5 0 01.413-.23h4.137a.5.5 0 01.413.23l1.433 2.149a2 2 0 001.664.89H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/>
+                        </svg>
+                        ESP32-CAM Foto Terbaru
+                    </h2>
+                    <div id="cameraContainer" class="bg-gray-100 rounded-xl h-80 flex items-center justify-center overflow-hidden border border-dashed border-gray-300">
+                        <p class="text-gray-500 text-center px-4">
+                            Menunggu foto terbaru dari ESP32-CAM...
+                        </p>
+                    </div>
+                    <p id="imageTimestamp" class="text-xs text-gray-500 mt-2 text-right">-</p>
+                </div>
+            </div>
+        </div>
+
+        <div id="historyView" class="hidden">
+            <div class="bg-white rounded-xl shadow-xl p-6 border border-gray-100">
+                <h2 class="text-2xl font-bold text-gray-800 mb-6">Riwayat Perjalanan & Kejadian</h2>
+                
+                <div class="mb-6 flex flex-col sm:flex-row items-start sm:items-center space-y-3 sm:space-y-0 sm:space-x-4 p-4 bg-gray-50 rounded-lg border">
+                    <label for="dateSelector" class="text-sm font-medium text-gray-700">Pilih Tanggal:</label>
+                    <input type="date" id="dateSelector" class="px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-primary-blue focus:border-primary-blue" onchange="loadHistoryData()">
+                    <div id="historyMessage" class="text-sm text-gray-500"></div>
+                </div>
+
+                <div class="mb-6">
+                    <h3 class="text-lg font-semibold text-gray-700 mb-3">Peta Perjalanan Harian</h3>
+                    <div id="historyMap" class="shadow-inner border border-gray-200"></div>
+                </div>
+
+                <div>
+                    <h3 class="text-lg font-semibold text-gray-700 mb-3">Timeline Kejadian Penting</h3>
+                    <div id="eventsTimeline" class="space-y-4">
+                        <p class="text-gray-400 text-center py-8 bg-gray-50 rounded-xl">Pilih tanggal untuk melihat riwayat</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="notificationModal" class="fixed inset-0 bg-gray-900 bg-opacity-75 hidden items-center justify-center p-4 z-50 transition-opacity duration-300">
+        <div class="bg-white rounded-xl shadow-2xl max-w-sm w-full p-6 transform scale-95 transition-transform duration-300">
+            <h3 id="modalTitle" class="text-xl font-bold text-gray-800 mb-3">Notifikasi</h3>
+            <p id="modalBody" class="text-gray-700 mb-6">Isi pesan...</p>
+            <button onclick="closeModal()" class="w-full bg-primary-blue text-white py-2 rounded-lg font-semibold hover:bg-blue-700 transition">Tutup</button>
+        </div>
+    </div>
+
+    <script>
+        // ============= FIREBASE & AUTH SETUP (TIDAK DIUBAH) =============
+        let db, auth, userId, isAuthReady = false;
+        
+        // Canvas global variables (kalau pakai Canvas)
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        let firebaseConfig = {};
+        if (typeof __firebase_config !== 'undefined') {
+            try {
+                firebaseConfig = JSON.parse(__firebase_config);
+            } catch (e) {
+                console.error("Failed to parse __firebase_config:", e);
+            }
+        }
+        
+        async function initializeFirebase() {
+            if (!window.firebase_app || Object.keys(firebaseConfig).length === 0) {
+                console.error("Firebase dependencies or configuration missing.");
+                isAuthReady = true;
+                return;
+            }
+
+            const { initializeApp, getAuth, signInWithCustomToken, signInAnonymously, getFirestore, setLogLevel } = window.firebase_app;
+
+            const app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
+            setLogLevel('debug');
+
+            try {
+                const authToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+                if (authToken) {
+                    await signInWithCustomToken(auth, authToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            } catch (error) {
+                console.error("Firebase Auth Error:", error);
+                await signInAnonymously(auth);
+            }
+
+            auth.onAuthStateChanged(user => {
+                if (user) {
+                    userId = user.uid;
+                    isAuthReady = true;
+                    console.log("Authenticated with user ID:", userId);
+                    const dateSelector = document.getElementById('dateSelector');
+                    if (dateSelector.value) {
+                        loadHistoryData();
+                    }
+                } else {
+                    console.warn("User is signed out or anonymous sign-in failed.");
+                    isAuthReady = true;
+                }
+            });
+        }
+        
+        // ============= MQTT CONFIGURATION (TIDAK DIUBAH) =============
+        const MQTT_BROKER = "bbe05f7dc9ee4d109d475f77c013aa77.s1.eu.hivemq.cloud";
+        const MQTT_PORT = 8884; 
+        const MQTT_USER = "hivemq.webclient.1764287315765";
+        const MQTT_PASS = "35#0ALYhqe1pRXGo!$t:";
+
+        let mqttClient = null;
+        let map = null;
+        let historyMap = null;
+        let currentMarker = null;
+        let historyMarkers = [];
+
+        // live route & fall markers
+        let livePathCoords = [];
+        let livePathPolyline = null;
+        let fallMarkers = [];
+        let latestImageMeta = null;
+
+        // ============= UTILITY: CUSTOM MODAL (TIDAK DIUBAH) =============
+        function showModal(title, message, isDanger = false) {
+            const modal = document.getElementById('notificationModal');
+            document.getElementById('modalTitle').textContent = title;
+            document.getElementById('modalBody').innerHTML = message;
+            
+            const titleElement = document.getElementById('modalTitle');
+            if (isDanger) {
+                titleElement.className = 'text-xl font-bold text-red-600 mb-3';
+            } else {
+                titleElement.className = 'text-xl font-bold text-gray-800 mb-3';
+            }
+
+            modal.classList.remove('hidden', 'opacity-0');
+            modal.classList.add('flex', 'opacity-100');
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('notificationModal');
+            modal.classList.remove('flex', 'opacity-100');
+            modal.classList.add('hidden', 'opacity-0');
+        }
+
+        // ============= INITIALIZE MQTT (TIDAK DIUBAH) =============
+        function initMQTT() {
+            const clientId = "TRIGARD_Dashboard_" + Math.random().toString(16).substr(2, 8);
+            mqttClient = new Paho.MQTT.Client(MQTT_BROKER, MQTT_PORT, clientId);
+
+            mqttClient.onConnectionLost = onConnectionLost;
+            mqttClient.onMessageArrived = onMessageArrived;
+
+            mqttClient.connect({
+                useSSL: true,
+                userName: MQTT_USER,
+                password: MQTT_PASS,
+                timeout: 30,
+                onSuccess: onConnect,
+                onFailure: onConnectFailure
+            });
+        }
+
+        function onConnect() {
+            console.log("✅ Connected to MQTT");
+            document.getElementById('connectionStatus').textContent = 'Terhubung';
+            // UPDATE: Warna ring status indicator
+            document.getElementById('statusIndicator').className = 'w-5 h-5 rounded-full status-online ring-4 ring-green-200';
+            
+            mqttClient.subscribe("trigard/data/processed");
+            mqttClient.subscribe("trigard/camera/image");
+            mqttClient.subscribe("trigard/alert/fall"); // Berlangganan topik notifikasi jatuh
+        }
+
+        function onConnectFailure(error) {
+            console.error("❌ MQTT Connection Failed:", error);
+            document.getElementById('connectionStatus').textContent = 'Gagal';
+            // UPDATE: Warna ring status indicator
+            document.getElementById('statusIndicator').className = 'w-5 h-5 rounded-full status-danger ring-4 ring-red-200';
+            showModal("Koneksi Gagal", "Gagal terhubung ke broker MQTT. Cek konfigurasi atau jaringan.", true);
+        }
+
+        function onConnectionLost(responseObject) {
+            if (responseObject.errorCode !== 0) {
+                console.log("Connection Lost:", responseObject.errorMessage);
+                document.getElementById('connectionStatus').textContent = 'Terputus';
+                // UPDATE: Warna ring status indicator
+                document.getElementById('statusIndicator').className = 'w-5 h-5 rounded-full status-warning ring-4 ring-yellow-200';
+            }
+        }
+
+        function onMessageArrived(message) {
+            const topic = message.destinationName;
+            try {
+                const data = JSON.parse(message.payloadString);
+
+                if (topic === "trigard/data/processed") {
+                    updateDashboard(data);
+                    if (isAuthReady && userId) {
+                        saveToFirebase(data);
+                    }
+                } else if (topic === "trigard/camera/image") {
+                    latestImageMeta = data;
+                    updateCameraFeed(data);
+                } else if (topic === "trigard/alert/fall") {
+                    handleFallAlert(data); // Panggil fungsi penanganan notifikasi jatuh
+                }
+            } catch (e) {
+                console.error("Error processing MQTT message:", e);
+            }
+        }
+
+        // ============= NEW: HANDLE FALL ALERT & SHOW POPUP =============
+        async function handleFallAlert(data) {
+            if (!data || !data.fall_detected) return;
+
+            const { location, timestamp, confidence } = data;
+            const timeString = new Date(timestamp).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            
+            let message = `**Waktu:** ${timeString}<br>`;
+            message += `**Lat/Lng:** ${location.lat.toFixed(6)}, ${location.lng.toFixed(6)}<br>`;
+            message += `**Akurasi:** ${confidence.toFixed(0)}%`;
+
+            // 1. Tampilkan Pop-up
+            showModal(
+                "🚨 PERINGATAN JATUH TERDETEKSI! 🚨",
+                message,
+                true // isDanger = true
+            );
+
+            // 2. Tambahkan marker jatuh di peta live
+            if (map && location && location.valid) {
+                const fallIcon = L.icon({
+                    iconUrl: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="red" width="36" height="36"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 13l-4 4h8l-4-4zm-4-1V6h8v8l-4-4-4 4z"/></svg>',
+                    iconSize: [36, 36],
+                    iconAnchor: [18, 36],
+                    popupAnchor: [0, -30]
+                });
+
+                const fallMarker = L.marker([location.lat, location.lng], { icon: fallIcon })
+                    .addTo(map)
+                    .bindPopup(`**Jatuh Terdeteksi**<br>${message}`)
+                    .openPopup();
+                
+                fallMarkers.push(fallMarker);
+            }
+            
+            // 3. Simpan ke Firestore (sebagai Event)
+            if (isAuthReady && userId) {
+                const { addDoc, collection, serverTimestamp } = window.firebase_app;
+                const eventData = {
+                    type: 'fall',
+                    timestamp: timestamp, // Gunakan timestamp dari data MQTT
+                    location: {
+                        lat: location.lat,
+                        lng: location.lng
+                    },
+                    confidence: confidence,
+                    createdAt: serverTimestamp() // Waktu dicatat di server
+                };
+                
+                try {
+                    await addDoc(collection(db, "users", userId, "events"), eventData);
+                    console.log("✅ Fall event logged to Firestore.");
+                } catch (error) {
+                    console.error("❌ Error logging fall event to Firestore:", error);
+                }
+            }
+        }
+
+        // ============= UPDATE DASHBOARD (TIDAK DIUBAH LOGIC) =============
+        function updateDashboard(data) {
+            const imu = data.imu || {};
+            const loc = data.location || {};
+            const fall = data.fall_status || {};
+
+            const rollVal = Number(imu.roll ?? 0);
+            const pitchVal = Number(imu.pitch ?? 0);
+
+            // ---- Hitung "stability" dari roll/pitch ----
+            const tilt = Math.max(Math.abs(rollVal), Math.abs(pitchVal)); // derajat
+            let stability = 100 - Math.min(100, (tilt / 60) * 100);       // 0–60° → 100–0%
+            if (fall.detected) stability = Math.min(stability, 15);       // kalau jatuh paksa jadi rendah
+
+            const stabilityEl = document.getElementById('stability');
+            stabilityEl.textContent = stability.toFixed(1) + '%';
+
+            let stabilityClass = 'text-green-600';
+            let stabilityLabel = 'Stabil';
+            if (stability < 40) {
+                stabilityClass = 'text-red-600';
+                stabilityLabel = 'Bahaya';
+            } else if (stability < 70) {
+                stabilityClass = 'text-yellow-600';
+                stabilityLabel = 'Waspada';
+            }
+            stabilityEl.className = `text-3xl font-extrabold ${stabilityClass}`;
+            document.getElementById('stabilityLabel').textContent = stabilityLabel;
+
+            // ---- Fall status card ----
+            const fallDetected = !!fall.detected;
+            const fallStatusEl = document.getElementById('fallStatus');
+            const fallIconEl = document.getElementById('fallIcon');
+
+            if (fallDetected) {
+                const conf = Number(fall.confidence ?? 0).toFixed(0);
+                fallStatusEl.textContent = `Terdeteksi (${conf}%)`;
+                fallStatusEl.className = 'text-xl font-extrabold text-red-600'; // Update font size
+                fallIconEl.className = 'w-10 h-10 text-red-500/80';
+                fallIconEl.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.29 3.86L1.82 18a1 1 0 00.86 1.5h18.64a1 1 0 00.86-1.5L13.71 3.86a1 1 0 00-1.72 0zM12 9v4m0 4h.01"/>';
+            } else {
+                fallStatusEl.textContent = 'Aman';
+                fallStatusEl.className = 'text-xl font-extrabold text-green-600'; // Update font size
+                fallIconEl.className = 'w-10 h-10 text-green-500/80';
+                fallIconEl.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5-2a9 9 0 11-18 0 9 9 0 0118 0z"/>';
+            }
+
+            // ---- GPS status ----
+            const satellites = loc.satellites ?? 0;
+            document.getElementById('gpsStatus').textContent = `${satellites} Satelit`;
+
+            // ---- Koordinat + waktu ----
+            const timestamp = data.timestamp || Date.now();
+            const lat = Number(loc.filtered_lat);
+            const lng = Number(loc.filtered_lng);
+
+            if (!isNaN(lat) && !isNaN(lng)) {
+                document.getElementById('coordinates').textContent = `Lat: ${lat.toFixed(6)}, Lng: ${lng.toFixed(6)}`;
+            }
+            document.getElementById('lastUpdate').textContent = `Last update: ${new Date(timestamp).toLocaleTimeString('id-ID')}`;
+
+            // ---- Update map: marker + rute ----
+            if (!isNaN(lat) && !isNaN(lng) && loc.valid && map) {
+                const latLng = [lat, lng];
+
+                if (currentMarker) {
+                    currentMarker.setLatLng(latLng);
+                } else {
+                    currentMarker = L.marker(latLng, { title: "Posisi TRIGARD" })
+                        .addTo(map)
+                        .bindPopup("Posisi TRIGARD")
+                        .openPopup();
+                }
+                map.setView(latLng, 17);
+
+                const last = livePathCoords[livePathCoords.length - 1];
+                if (!last || last[0] !== latLng[0] || last[1] !== latLng[1]) {
+                    livePathCoords.push(latLng);
+                    if (livePathCoords.length > 500) livePathCoords.shift();
+                }
+
+                if (livePathPolyline) {
+                    livePathPolyline.setLatLngs(livePathCoords);
+                } else {
+                    livePathPolyline = L.polyline(livePathCoords, {
+                        color: '#1C64F2', // Gunakan primary-blue di sini
+                        weight: 4,
+                        opacity: 0.85
+                    }).addTo(map);
+                }
+            }
+
+            // ---- IMU data ----
+            document.getElementById('accelX').textContent = (imu.accel_x ?? 0).toFixed(2) + ' m/s²';
+            document.getElementById('accelY').textContent = (imu.accel_y ?? 0).toFixed(2) + ' m/s²';
+            document.getElementById('accelZ').textContent = (imu.accel_z ?? 0).toFixed(2) + ' m/s²';
+            document.getElementById('roll').textContent   = rollVal.toFixed(2) + '°';
+            document.getElementById('pitch').textContent  = pitchVal.toFixed(2) + '°';
+
+            // ---- Visualisasi postur (pakai canvas lama ZMP) ----
+            drawZMP(rollVal, pitchVal, stability);
+        }
+
+        // ============= POSTURE VISUALIZATION (TIDAK DIUBAH LOGIC) =============
+        function drawZMP(rollDeg, pitchDeg, stability) {
+            const canvas = document.getElementById('zmpCanvas');
+            if (!canvas) return;
+
+            if (canvas.clientWidth) {
+                canvas.width = canvas.clientWidth;
+                canvas.height = canvas.clientWidth;
+            }
+            const ctx = canvas.getContext('2d');
+            const w = canvas.width;
+            const h = canvas.height;
+            const centerX = w / 2;
+            const centerY = h / 2;
+            const radiusX = w * 0.3;
+            const radiusY = h * 0.45;
+
+            ctx.clearRect(0, 0, w, h);
+
+            // background
+            ctx.fillStyle = '#f9fafb';
+            ctx.fillRect(0, 0, w, h);
+
+            // batas zona aman (ellipse)
+            ctx.strokeStyle = '#d1d5db';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.ellipse(centerX, centerY, radiusX, radiusY, 0, 0, 2 * Math.PI);
+            ctx.stroke();
+
+            // titik tengah
+            ctx.fillStyle = '#9ca3af';
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, 4, 0, 2 * Math.PI);
+            ctx.fill();
+
+            // mapping roll/pitch ke -1..1
+            const maxAngle = 45; // di atas ini dianggap miring banget
+            const normX = Math.max(-1, Math.min(1, rollDeg / maxAngle));
+            const normY = Math.max(-1, Math.min(1, pitchDeg / maxAngle));
+
+            const dotX = centerX + normX * radiusX;
+            const dotY = centerY - normY * radiusY;
+
+            let color = '#10b981'; // green
+            if (stability < 40) color = '#ef4444'; // red
+            else if (stability < 70) color = '#f59e0b'; // yellow
+
+            // garis dari pusat ke titik
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(centerX, centerY);
+            ctx.lineTo(dotX, dotY);
+            ctx.stroke();
+
+            // titik postur
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(dotX, dotY, 8, 0, 2 * Math.PI);
+            ctx.fill();
+
+            // update teks roll/pitch
+            document.getElementById('zmpX').textContent = rollDeg.toFixed(2) + '°';
+            document.getElementById('zmpY').textContent = pitchDeg.toFixed(2) + '°';
+        }
+
+        // ============= CAMERA FEED (TIDAK DIUBAH) =============
+        function updateCameraFeed(data) {
+            const container = document.getElementById('cameraContainer');
+            if (container) {
+                if (data.url) {
+                    container.innerHTML = `<img src="${data.url}" alt="Latest Camera Feed" class="object-cover w-full h-full rounded-xl"/>`;
+                    document.getElementById('imageTimestamp').textContent = `Foto diambil: ${new Date(data.timestamp).toLocaleTimeString('id-ID')}`;
+                } else {
+                    container.innerHTML = '<p class="text-gray-500 text-center px-4">URL foto tidak valid.</p>';
+                }
+            }
+        }
+
+        // ============= FIREBASE SAVE LOGIC (TIDAK DIUBAH LOGIC) =============
+        async function saveToFirebase(data) {
+            if (!isAuthReady || !userId) return;
+
+            const { doc, setDoc, serverTimestamp } = window.firebase_app;
+            const logId = new Date(data.timestamp).toISOString().substring(0, 10); // YYYY-MM-DD
+            const docRef = doc(db, "users", userId, "logs", logId);
+
+            const latestData = {
+                timestamp: data.timestamp,
+                location: data.location || {},
+                imu: data.imu || {},
+                fall_status: data.fall_status || {},
+                lastUpdated: serverTimestamp(),
+            };
+            
+            // Simpan data mentah terbaru (overwrite)
+            try {
+                await setDoc(doc(db, "users", userId, "latest_data", "main"), latestData, { merge: true });
+            } catch (error) {
+                console.error("Error saving latest_data:", error);
+            }
+
+            // Simpan log harian (append to array for small, key data)
+            const logEntry = {
+                t: data.timestamp,
+                l: data.location,
+                f: data.fall_status?.detected ? 1 : 0
+            };
+            
+            try {
+                await setDoc(docRef, { 
+                    entries: window.firebase_app.arrayUnion ? window.firebase_app.arrayUnion(logEntry) : logEntry,
+                    lastUpdated: serverTimestamp()
+                }, { merge: true });
+            } catch (error) {
+                console.error("Error saving log data:", error);
+            }
+        }
+
+        // ============= HISTORY VIEW LOGIC (DIUBAH UNTUK FALL MARKER) =============
+        function clearMap(mapInstance) {
+            if (mapInstance) {
+                mapInstance.eachLayer(function(layer) {
+                    if (layer instanceof L.Marker || layer instanceof L.Polyline) {
+                        mapInstance.removeLayer(layer);
+                    }
+                });
+            }
+            historyMarkers = [];
+        }
+
+        async function loadHistoryData() {
+            if (!isAuthReady || !userId) {
+                document.getElementById('historyMessage').textContent = "Autentikasi belum siap atau data tidak tersedia.";
+                return;
+            }
+
+            const dateInput = document.getElementById('dateSelector');
+            const selectedDate = dateInput.value;
+            const timelineEl = document.getElementById('eventsTimeline');
+            timelineEl.innerHTML = `<p class="text-gray-400 text-center py-8 bg-gray-50 rounded-xl">Memuat data untuk ${selectedDate}...</p>`;
+            document.getElementById('historyMessage').textContent = `Memuat data...`;
+            clearMap(historyMap);
+
+            if (!selectedDate) {
+                timelineEl.innerHTML = `<p class="text-gray-400 text-center py-8 bg-gray-50 rounded-xl">Pilih tanggal untuk melihat riwayat</p>`;
+                document.getElementById('historyMessage').textContent = "";
+                return;
+            }
+
+            const { doc, getDoc, collection, query, where, orderBy, getDocs } = window.firebase_app;
+
+            // 1. Load Location Log (perjalanan)
+            const logRef = doc(db, "users", userId, "logs", selectedDate);
+            const logSnap = await getDoc(logRef);
+            let mapData = [];
+            
+            if (logSnap.exists()) {
+                const data = logSnap.data();
+                mapData = (data.entries || []).map(entry => ({
+                    lat: entry.l.lat, 
+                    lng: entry.l.lng, 
+                    t: entry.t
+                }));
+            } else {
+                 document.getElementById('historyMessage').textContent = `Tidak ada data log perjalanan untuk ${selectedDate}.`;
+            }
+
+            // 2. Load Events (Jatuh)
+            const startOfDay = new Date(selectedDate);
+            startOfDay.setHours(0, 0, 0, 0);
+            const endOfDay = new Date(selectedDate);
+            endOfDay.setHours(23, 59, 59, 999);
+            
+            const eventsQuery = query(
+                collection(db, "users", userId, "events"),
+                where("type", "==", "fall"),
+                where("timestamp", ">=", startOfDay.getTime()),
+                where("timestamp", "<=", endOfDay.getTime()),
+                orderBy("timestamp", "desc")
+            );
+
+            const eventsSnap = await getDocs(eventsQuery);
+            const eventsData = eventsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+
+            // 3. Render Map
+            renderHistoryMap(mapData, eventsData);
+            
+            // 4. Render Timeline
+            renderEventsTimeline(eventsData, mapData);
+
+            document.getElementById('historyMessage').textContent = `Menampilkan ${mapData.length} titik lokasi dan ${eventsData.length} kejadian jatuh.`;
+        }
+
+        function renderHistoryMap(mapData, eventsData) {
+            if (!historyMap) {
+                historyMap = L.map('historyMap').setView([-6.200000, 106.816666], 13); // Default Jakarta
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    maxZoom: 19,
+                    attribution: '&copy; <a href="http://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                }).addTo(historyMap);
+            }
+
+            clearMap(historyMap);
+            let bounds = [];
+
+            // Gambar Rute
+            const routeCoords = mapData
+                .filter(d => d.lat && d.lng)
+                .map(d => [d.lat, d.lng]);
+
+            if (routeCoords.length > 0) {
+                const historyPolyline = L.polyline(routeCoords, {
+                    color: '#1C64F2', 
+                    weight: 4, 
+                    opacity: 0.8
+                }).addTo(historyMap);
+                bounds = bounds.concat(routeCoords);
+            }
+
+            // Tambahkan Marker Jatuh
+            const fallIcon = L.icon({
+                iconUrl: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="red" width="36" height="36"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 13l-4 4h8l-4-4zm-4-1V6h8v8l-4-4-4 4z"/></svg>',
+                iconSize: [36, 36],
+                iconAnchor: [18, 36],
+                popupAnchor: [0, -30]
+            });
+
+            eventsData.forEach(event => {
+                const lat = event.location?.lat;
+                const lng = event.location?.lng;
+                const timeString = new Date(event.timestamp).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+                if (lat && lng) {
+                    const marker = L.marker([lat, lng], { icon: fallIcon })
+                        .addTo(historyMap)
+                        .bindPopup(`**Jatuh Terdeteksi**<br>Pukul: ${timeString}<br>Lat: ${lat.toFixed(6)}, Lng: ${lng.toFixed(6)}`);
+                    historyMarkers.push(marker);
+                    bounds.push([lat, lng]);
+                }
+            });
+
+            if (bounds.length > 0) {
+                historyMap.fitBounds(bounds, { padding: [50, 50] });
+            } else if (mapData.length > 0) {
+                 historyMap.setView([mapData[0].lat, mapData[0].lng], 13);
+            } else {
+                 historyMap.setView([-6.200000, 106.816666], 13);
+            }
+        }
+
+        function renderEventsTimeline(eventsData) {
+            const timelineEl = document.getElementById('eventsTimeline');
+            if (eventsData.length === 0) {
+                timelineEl.innerHTML = `<p class="text-gray-400 text-center py-8 bg-gray-50 rounded-xl">Tidak ada kejadian jatuh yang tercatat pada tanggal ini.</p>`;
+                return;
+            }
+
+            timelineEl.innerHTML = eventsData.map(event => {
+                const time = new Date(event.timestamp).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                const lat = event.location?.lat.toFixed(6) || 'N/A';
+                const lng = event.location?.lng.toFixed(6) || 'N/A';
+                const confidence = event.confidence?.toFixed(0) || 'N/A';
+                
+                return `
+                    <div class="flex items-start space-x-4 p-4 bg-red-50 rounded-xl border border-red-200 shadow-md">
+                        <div class="flex-shrink-0 w-8 h-8 rounded-full bg-red-600 flex items-center justify-center text-white font-bold text-sm mt-1">
+                            🚨
+                        </div>
+                        <div>
+                            <p class="text-sm font-semibold text-red-800">KEJADIAN JATUH TERDETEKSI</p>
+                            <p class="text-xs text-gray-700 mt-1">
+                                **Pukul:** <span class="font-mono text-red-600">${time}</span><br>
+                                **Lokasi:** <span class="font-mono">${lat}, ${lng}</span><br>
+                                **Keyakinan:** ${confidence}%
+                            </p>
+                            <button onclick="zoomToHistoryMarker(${lat}, ${lng})" class="mt-2 text-xs text-primary-blue hover:text-blue-700 font-medium">
+                                Lihat di Peta &rarr;
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+        
+        function zoomToHistoryMarker(lat, lng) {
+            if (historyMap) {
+                historyMap.setView([lat, lng], 17);
+                const marker = historyMarkers.find(m => m.getLatLng().lat.toFixed(6) === lat.toFixed(6) && m.getLatLng().lng.toFixed(6) === lng.toFixed(6));
+                if (marker) {
+                    marker.openPopup();
+                }
+            }
+        }
+
+
+        // ============= MAP INITIALIZATION & VIEW SWITCH (TIDAK DIUBAH) =============
+        function initMap() {
+            if (!map) {
+                map = L.map('map').setView([-6.200000, 106.816666], 13); // Default Jakarta
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    maxZoom: 19,
+                    attribution: '&copy; <a href="http://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                }).addTo(map);
+            }
+        }
+
+        function switchView(view) {
+            const liveView = document.getElementById('liveView');
+            const historyView = document.getElementById('historyView');
+            const btnLive = document.getElementById('btnLive');
+            const btnHistory = document.getElementById('btnHistory');
+
+            if (view === 'live') {
+                liveView.classList.remove('hidden');
+                historyView.classList.add('hidden');
+                btnLive.className = 'px-4 py-2 bg-white text-primary-blue rounded-xl font-medium shadow-lg hover:bg-gray-100 transition duration-150 transform hover:scale-105';
+                btnHistory.className = 'px-4 py-2 bg-white/30 text-white rounded-xl font-medium hover:bg-white/50 transition duration-150 transform hover:scale-105';
+                // Penting: Inisialisasi map live jika belum
+                initMap();
+                // Memastikan map live merespon jika ukurannya berubah
+                setTimeout(() => map && map.invalidateSize(), 300);
+            } else if (view === 'history') {
+                liveView.classList.add('hidden');
+                historyView.classList.remove('hidden');
+                btnLive.className = 'px-4 py-2 bg-white/30 text-white rounded-xl font-medium hover:bg-white/50 transition duration-150 transform hover:scale-105';
+                btnHistory.className = 'px-4 py-2 bg-white text-primary-blue rounded-xl font-medium shadow-lg hover:bg-gray-100 transition duration-150 transform hover:scale-105';
+                // Inisialisasi map history jika belum
+                if (!historyMap) {
+                    historyMap = L.map('historyMap').setView([-6.200000, 106.816666], 13);
+                    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                        maxZoom: 19,
+                        attribution: '&copy; <a href="http://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                    }).addTo(historyMap);
+                }
+                // Memuat data riwayat jika tanggal sudah dipilih
+                if (document.getElementById('dateSelector').value) {
+                    loadHistoryData();
+                }
+                // Memastikan map history merespon jika ukurannya berubah
+                setTimeout(() => historyMap && historyMap.invalidateSize(), 300);
+            }
+        }
+
+        // ============= INITIAL SETUP =============
+        document.addEventListener('DOMContentLoaded', () => {
+            initializeFirebase();
+            initMQTT();
+            initMap();
+            
+            // Set tanggal hari ini sebagai default di riwayat
+            const today = new Date().toISOString().split('T')[0];
+            document.getElementById('dateSelector').value = today;
+        });
+
+        window.closeModal = closeModal;
+        window.switchView = switchView;
+        window.loadHistoryData = loadHistoryData;
+        window.zoomToHistoryMarker = zoomToHistoryMarker;
+
+    </script>
+</body>
+</html>

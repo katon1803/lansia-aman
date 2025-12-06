@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TRIGARD - Smart Mobility Assistant</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'primary-blue': '#1C64F2',
+                        'light-blue': '#F3F4F6',
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+    </style>
+</head>
+<body class="bg-white">
+    <div class="bg-light-blue py-16 sm:py-24">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+            <img src="logo.png" alt="Logo TRIGARD" class="h-24 w-auto mx-auto mb-6 shadow-xl rounded-xl">
+            
+            <h1 class="text-5xl font-extrabold tracking-tight text-gray-900 sm:text-6xl">
+                TRIGARD
+            </h1>
+            <p class="mt-4 text-xl text-primary-blue font-semibold">
+                Smart Mobility Assistant untuk Monitoring Kerabat Tercinta
+            </p>
+            <p class="mt-6 text-lg text-gray-600 max-w-3xl mx-auto">
+                Sistem pemantauan canggih yang memberikan data lokasi, stabilitas postur, dan peringatan jatuh secara *real-time* untuk ketenangan pikiran Anda.
+            </p>
+            <div class="mt-10 flex flex-col sm:flex-row justify-center space-y-4 sm:space-y-0 sm:space-x-6">
+                <a href="./monitoring_dashboard.html" class="inline-flex items-center px-8 py-3 border border-transparent text-base font-medium rounded-xl shadow-lg text-white bg-primary-blue hover:bg-blue-700 transition transform hover:scale-105">
+                    Lihat Live Dashboard
+                </a>
+                <a href="./admin_dashboard_dummy.html" class="inline-flex items-center px-8 py-3 border border-primary-blue text-base font-medium rounded-xl shadow-lg text-primary-blue bg-white hover:bg-gray-100 transition transform hover:scale-105">
+                    Admin Panel Dummy
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <div class="py-16 sm:py-24">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <h2 class="text-3xl font-bold text-center text-gray-900 mb-12">Fitur Utama</h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-10">
+                
+                <div class="bg-white p-8 rounded-xl shadow-2xl border-t-4 border-primary-blue text-center">
+                    <svg class="w-12 h-12 text-primary-blue mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
+                    </svg>
+                    <h3 class="text-xl font-bold text-gray-900 mb-3">Lokasi Akurat Real-time</h3>
+                    <p class="text-gray-600">Lacak posisi kerabat Anda di peta secara langsung dengan akurasi GPS yang tinggi.</p>
+                </div>
+
+                <div class="bg-white p-8 rounded-xl shadow-2xl border-t-4 border-green-500 text-center">
+                    <svg class="w-12 h-12 text-green-500 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V9a2 2 0 012-2h2a2 2 0 012 2v10m0 0a2 2 0 002 2h1a2 2 0 002-2V5a2 2 0 00-2-2h-1a2 2 0 00-2 2v14zM9 19a2 2 0 01-2 2H6a2 2 0 01-2-2v-4a2 2 0 012-2h1a2 2 0 012 2v4z"/>
+                    </svg>
+                    <h3 class="text-xl font-bold text-gray-900 mb-3">Analisis Stabilitas</h3>
+                    <p class="text-gray-600">Pantau kemiringan dan postur menggunakan data IMU untuk mengukur potensi risiko.</p>
+                </div>
+
+                <div class="bg-white p-8 rounded-xl shadow-2xl border-t-4 border-red-500 text-center">
+                    <svg class="w-12 h-12 text-red-500 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.39 16c-.77 1.333.192 3 1.732 3z"/>
+                    </svg>
+                    <h3 class="text-xl font-bold text-gray-900 mb-3">Peringatan Jatuh Otomatis</h3>
+                    <p class="text-gray-600">Notifikasi instan saat perangkat mendeteksi potensi atau kejadian jatuh yang serius.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <footer class="bg-primary-blue mt-12">
+        <div class="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8 text-center">
+            <p class="text-white text-sm">&copy; 2025 TRIGARD. All rights reserved.</p>
+        </div>
+    </footer>
+</body>
+</html>
